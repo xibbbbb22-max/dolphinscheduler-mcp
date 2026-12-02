@@ -100,7 +100,7 @@ DS_API_URL=http://ds:12345/dolphinscheduler DS_TOKEN=xxx dolphinscheduler-mcp --
 | `list_servers` | Master / Worker / Alert 节点状态 |
 | `get_statistics` | 工作流 / 任务实例状态统计 |
 | `get_workflow_lineage` | 工作流血缘（DEPENDENT / 子工作流） |
-| `list_resources` / `view_resource` | 资源中心文件列表 / 内容 |
+| `list_resources` / `view_resource` | 资源中心：列目录（`recursive=true` 列出全部文件）/ 查看文本文件内容；路径可写完整路径，也可写相对资源根目录的路径如 `scripts/etl.sh` |
 | `api_request` | 调用任意 REST 接口（兜底；只读模式下仅 GET） |
 
 写操作：
@@ -156,5 +156,6 @@ pytest
 
 - 工作流必须 **上线** 才能运行或设置定时，必须 **下线** 才能修改或删除；定时必须下线才能修改或删除。
 - 定时使用 Quartz cron（7 段，含秒），例如 `0 0 2 * * ? *` 表示每天 02:00。
+- 资源中心默认只允许在线查看这些后缀的文件：txt、log、sh、bat、conf、cfg、py、java、sql、xml、hql、properties、json、yml、yaml、ini、js（服务端 `resource.view.suffixs` 可改）；jar 等二进制文件只能列出，不能查看内容。
 - 每次 `update_workflow` 会生成工作流的新版本，可在 UI 的版本信息中回滚。
 - 删除类工具带 `destructiveHint` 标注，客户端会据此提示确认；生产环境建议使用 `DS_READ_ONLY=true` 或权限受限的令牌。

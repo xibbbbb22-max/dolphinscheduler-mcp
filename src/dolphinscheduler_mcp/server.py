@@ -4,6 +4,7 @@ import asyncio
 import functools
 import json
 import logging
+import re
 import time
 from collections import deque
 from datetime import datetime
@@ -219,6 +220,12 @@ def _json_list(value: Any) -> list[Any]:
             return []
         return parsed if isinstance(parsed, list) else []
     return []
+
+
+def _norm_path(path: str) -> str:
+    """'hdfs://ns/a//b/' -> '/a/b'; 'file:////tmp/x' -> '/tmp/x' (for prefix comparisons only)."""
+    path = re.sub(r"^[A-Za-z][\w+.-]*://[^/]*", "", path.strip())
+    return re.sub(r"/+", "/", path).rstrip("/")
 
 
 def _dump(value: Any) -> str:
@@ -678,39 +685,106 @@ def create_server(settings: Settings, client: DolphinSchedulerClient | None = No
             return await ds.get(f"projects/{pc}/lineages/{wc}")
         return await ds.get(f"projects/{pc}/lineages/list")
 
+    async def resource_path(path: str) -> tuple[str, str]:
+        """Return (absolute path, resource root). Relative paths are joined to the user's root."""
+        path = path.strip()
+        if path and ("://" in path or path.startswith("/")):
+            return path, ""
+        base = str(await ds.get("resources/base-dir", type="FILE") or "")
+        if not path:
+            return base, base
+        return base.rstrip("/") + "/" + path.lstrip("/"), base
+
+    def resource_item(item: dict[str, Any]) -> dict[str, Any]:
+        is_dir = item.get("directory", item.get("isDirectory", item.get("dirctory", item.get("isDirctory"))))
+        out = {
+            "name": item.get("fileName") or item.get("name") or item.get("alias"),
+            "fullName": item.get("fullName"),
+            "isDirectory": bool(is_dir),
+        }
+        for key in ("size", "updateTime"):
+            if key in item:
+                out[key] = item[key]
+        return out
+
     @tool(title="List resource files")
     async def list_resources(
-        path: Annotated[str, Field(description="Full directory path; empty = your resource root.")] = "",
-        search: str = "",
+        path: Annotated[
+            str,
+            Field(description="Directory to list: full path from a previous listing, or a path relative to "
+                  "your resource root (e.g. 'scripts'). Empty = resource root."),
+        ] = "",
+        search: Annotated[str, Field(description="Only names containing this text.")] = "",
+        recursive: Annotated[
+            bool, Field(description="List every file under `path`, including subdirectories.")
+        ] = False,
         page_no: PageNo = 1,
-        page_size: PageSize = 50,
+        page_size: PageSize = 100,
     ) -> Any:
-        """List files in the resource center (scripts, jars, ...)."""
-        full_name = path or await ds.get("resources/base-dir", type="FILE")
+        """List files and directories in the resource center (shell/python/sql scripts, jars, configs).
+        Use the returned fullName with view_resource, or in task params (resourceList)."""
+        full_name, _ = await resource_path(path)
+        if recursive:
+            tree = await ds.get("resources/query-by-type", type="FILE") or []
+            files: list[dict[str, Any]] = []
+
+            def walk(nodes: list[dict[str, Any]]) -> None:
+                for node in nodes or []:
+                    files.append(resource_item(node))
+                    walk(node.get("children") or [])
+
+            walk(tree)
+            # The tree already covers the user's resource root; narrow it to `path` if one was given.
+            # Compare without scheme/authority: base-dir may be "file:///x" while entries are "/x".
+            prefix = _norm_path(full_name) + "/" if path.strip() else ""
+            files = [
+                f for f in files
+                if _norm_path(str(f.get("fullName") or "")).startswith(prefix)
+                and search in str(f.get("name") or "")
+            ]
+            start = (page_no - 1) * page_size
+            return {
+                "path": full_name,
+                "total": len(files),
+                "pageNo": page_no,
+                "pageSize": page_size,
+                "items": files[start : start + page_size],
+            }
+
         data = await ds.get(
             "resources",
             fullName=full_name,
             type="FILE",
-            searchVal=search or None,
+            # Always sent: DolphinScheduler 3.4.x fails with a NullPointerException when it is missing.
+            searchVal=search,
             pageNo=page_no,
             pageSize=page_size,
         )
         page = _page(data, None)
-        if isinstance(page, dict):
-            page["path"] = full_name
+        if isinstance(page, dict) and "items" in page:
+            page["items"] = [resource_item(i) if isinstance(i, dict) else i for i in page["items"]]
+            page = {"path": full_name, **page}
         return page
 
     @tool(title="View resource file")
     async def view_resource(
-        full_name: Annotated[str, Field(description="Full path of the file, as returned by list_resources.")],
-        skip_lines: Annotated[int, Field(ge=0)] = 0,
-        limit: Annotated[int, Field(ge=1, le=10000)] = 500,
+        path: Annotated[
+            str,
+            Field(description="File to read: fullName from list_resources, or a path relative to your "
+                  "resource root (e.g. 'scripts/etl.sh')."),
+        ],
+        skip_lines: Annotated[int, Field(ge=0, description="Lines to skip from the start.")] = 0,
+        limit: Annotated[int, Field(ge=1, le=10000, description="Max lines to return.")] = 500,
     ) -> Any:
-        """Read the content of a text file in the resource center."""
+        """Read a text file from the resource center. By default the server only allows these
+        extensions (configurable via resource.view.suffixs): txt, log, sh, bat, conf, cfg, py, java,
+        sql, xml, hql, properties, json, yml, yaml, ini, js."""
+        full_name, _ = await resource_path(path)
         data = await ds.get("resources/view", fullName=full_name, skipLineNum=skip_lines, limit=limit)
-        if isinstance(data, dict) and "content" in data:
-            return data["content"]
-        return data
+        content = data.get("content") if isinstance(data, dict) else data
+        if content is None or content == "":
+            return f"(empty file: {full_name})"
+        return f"# {full_name} (lines {skip_lines + 1}-{skip_lines + len(str(content).splitlines())})\n{content}"
 
     if settings.read_only:
 
