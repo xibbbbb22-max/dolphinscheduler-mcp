@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "dolphinscheduler-mcp"
+version = "0.1.0"
+description = "MCP server for Apache DolphinScheduler 3.4.x — use it from Claude Code, Codex and other MCP clients"
+readme = "README.md"
+requires-python = ">=3.10"
+keywords = ["mcp", "dolphinscheduler", "claude-code", "codex", "workflow", "scheduler"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+    # Works with both MCP Python SDK 1.x (FastMCP) and 2.x (MCPServer).
+    "mcp>=1.10.0",
+    "httpx>=0.27",
+    "pydantic>=2.7",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "respx>=0.21"]
+
+[project.scripts]
+dolphinscheduler-mcp = "dolphinscheduler_mcp.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dolphinscheduler_mcp"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

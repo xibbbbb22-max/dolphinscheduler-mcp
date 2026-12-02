@@ -1,0 +1,18 @@
+# Append to ~/.codex/config.toml (Codex CLI / IDE extension).
+# Option A: run straight from GitHub with uvx (needs `uv`; for a private repo your git must be able to clone it).
+[mcp_servers.dolphinscheduler]
+command = "uvx"
+args = ["--from", "git+https://github.com/xibbbbb22-max/dolphinscheduler-mcp", "dolphinscheduler-mcp"]
+startup_timeout_sec = 60
+# wait_for_workflow_instance polls up to `timeout_seconds` (default 50); raise this if you pass more.
+tool_timeout_sec = 120
+
+[mcp_servers.dolphinscheduler.env]
+DS_API_URL = "http://your-ds-host:12345/dolphinscheduler"
+DS_TOKEN = "replace-with-your-token"
+# DS_DEFAULT_PROJECT = "my_project"
+# DS_READ_ONLY = "true"
+
+# Option B: after `uv tool install /path/to/dolphinscheduler-mcp` (or `pip install`), the command is on PATH:
+# [mcp_servers.dolphinscheduler]
+# command = "dolphinscheduler-mcp"

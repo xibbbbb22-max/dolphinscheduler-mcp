@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "dolphinscheduler": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/xibbbbb22-max/dolphinscheduler-mcp",
+        "dolphinscheduler-mcp"
+      ],
+      "env": {
+        "DS_API_URL": "${DS_API_URL:-http://localhost:12345/dolphinscheduler}",
+        "DS_TOKEN": "${DS_TOKEN}",
+        "DS_DEFAULT_PROJECT": "${DS_DEFAULT_PROJECT:-}",
+        "DS_READ_ONLY": "${DS_READ_ONLY:-false}"
+      }
+    }
+  }
+}
