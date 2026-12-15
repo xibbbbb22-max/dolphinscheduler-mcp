@@ -129,7 +129,55 @@ DS_API_URL = "http://your-ds-host:12345/dolphinscheduler"
 
 建议为 MCP 使用专用的低权限账号（普通用户，只授权需要的项目）：用个人账号时，DolphinScheduler 审计日志里无法区分人工操作和 AI 操作。
 
-## 5. 配置项（环境变量）
+## 5. 更新与重新安装
+
+### 更新到最新版本（配置不变）
+
+用 `uvx --from git+https://...` 启动时，uv 每次启动都会拉取分支上的最新提交，一般**重启 Claude Code / Codex 即可**（Claude Code 也可以在 `/mcp` 里选中 dolphinscheduler 重新连接）。如果重启后工具列表还是旧的（较旧的 uv 可能沿用缓存），先强制刷新一次再重启：
+
+```bash
+uvx --refresh --from git+https://github.com/xibbbbb22-max/dolphinscheduler-mcp dolphinscheduler-mcp --version
+```
+
+用 `uv tool install` 安装的（包括从本地 clone 安装的，先在 clone 目录 `git pull`）：
+
+```bash
+uv tool upgrade dolphinscheduler-mcp
+```
+
+重启后在 `/mcp` 里查看 dolphinscheduler 的工具列表，确认新工具（例如 `create_resource_file`）已出现。
+
+### 修改配置（换令牌/账号、去掉只读等）
+
+Claude Code 不能原地修改，先删除，再按第 2 节或第 4 节的命令重新添加（不写 `--scope` 时会从所在的作用域删除）：
+
+```bash
+claude mcp remove dolphinscheduler
+```
+
+Codex 直接编辑 `~/.codex/config.toml` 里的 `[mcp_servers.dolphinscheduler]` 段（例如删掉 `DS_READ_ONLY = "true"` 这一行），保存后重启 Codex；也可以先删除，再按第 3 节或第 4 节重新添加：
+
+```bash
+codex mcp remove dolphinscheduler
+```
+
+### 彻底重装
+
+依次删除两个客户端里的配置、清掉 uv 缓存，然后按第 2～4 节重新添加。存在钥匙串里的密码不受影响，不用重新存。
+
+```bash
+claude mcp remove dolphinscheduler
+```
+
+```bash
+codex mcp remove dolphinscheduler
+```
+
+```bash
+uv cache clean dolphinscheduler-mcp
+```
+
+## 6. 配置项（环境变量）
 
 | 变量 | 说明 | 默认值 |
 | --- | --- | --- |
@@ -152,7 +200,7 @@ DS_API_URL = "http://your-ds-host:12345/dolphinscheduler"
 DS_API_URL=http://ds:12345/dolphinscheduler DS_TOKEN=xxx dolphinscheduler-mcp --transport streamable-http --host 0.0.0.0 --port 8000
 ```
 
-## 6. 工具列表
+## 7. 工具列表
 
 只读（`DS_READ_ONLY=true` 时仅这些）：
 
@@ -207,7 +255,7 @@ DS_API_URL=http://ds:12345/dolphinscheduler DS_TOKEN=xxx dolphinscheduler-mcp --
 
 非脚本类任务的 `params` 结构可以先用 `get_workflow` 查看一个在 UI 中建好的同类任务，再照着写。
 
-## 7. 使用示例（直接对 Claude / Codex 说）
+## 8. 使用示例（直接对 Claude / Codex 说）
 
 - “列出 数据仓库 项目里昨天失败的工作流实例，并告诉我失败原因”
 - “在 demo 项目建一个工作流 daily_etl：extract → transform → load，都是 shell，打印各自名称，然后上线并每天凌晨 2 点跑”
@@ -215,7 +263,7 @@ DS_API_URL=http://ds:12345/dolphinscheduler DS_TOKEN=xxx dolphinscheduler-mcp --
 - “给 daily_etl 补 2025-01-01 到 2025-01-07 的数据，并行度 3”
 - “实例 12345 从失败的任务继续跑”
 
-## 8. 开发
+## 9. 开发
 
 ```bash
 uv venv && . .venv/bin/activate
