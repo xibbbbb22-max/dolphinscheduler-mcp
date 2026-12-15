@@ -16,3 +16,17 @@ DS_TOKEN = "replace-with-your-token"
 # Option B: after `uv tool install /path/to/dolphinscheduler-mcp` (or `pip install`), the command is on PATH:
 # [mcp_servers.dolphinscheduler]
 # command = "dolphinscheduler-mcp"
+
+# Option C (recommended for long-term use on macOS): username + password, password kept in the Keychain.
+# Store it once with:  security add-generic-password -a <user> -s dolphinscheduler-mcp -w
+# The session is renewed automatically; no secret appears in this file. See README section 4.
+# [mcp_servers.dolphinscheduler]
+# command = "/bin/sh"
+# args = ["-c", "DS_PASSWORD=\"$(security find-generic-password -s dolphinscheduler-mcp -w)\" exec uvx --from git+https://github.com/xibbbbb22-max/dolphinscheduler-mcp dolphinscheduler-mcp"]
+# startup_timeout_sec = 120
+# tool_timeout_sec = 120
+#
+# [mcp_servers.dolphinscheduler.env]
+# DS_API_URL = "http://your-ds-host:12345/dolphinscheduler"
+# DS_USERNAME = "<user>"
+# DS_READ_ONLY = "true"

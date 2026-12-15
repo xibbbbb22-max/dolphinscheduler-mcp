@@ -60,13 +60,82 @@ DS_TOKEN = "your-token"
 
 在 Codex 中执行 `/mcp` 可查看已加载的工具。
 
-## 4. 配置项（环境变量）
+## 4. 长期使用：密码存进 macOS 钥匙串（推荐）
+
+只配置 `DS_TOKEN` 时，令牌到了创建时设定的失效时间就会失效（接口返回 401），需要到「安全中心 → 令牌管理」重新生成并更新配置。配置账号密码（`DS_USERNAME` + `DS_PASSWORD`）后，服务自己登录获取会话；DolphinScheduler 的会话 2 小时过期，过期后会自动重新登录，无需处理。为了不把密码明文写在配置文件里，可以把它存进 macOS 钥匙串，启动时再读取。
+
+1. 存入本地钥匙串（按提示输入两次密码，输入时不显示）：
+
+   ```bash
+   security add-generic-password -a <账号> -s dolphinscheduler-mcp -w
+   ```
+
+   「密码」App 或 Safari 保存的网站密码通常同步在 iCloud 钥匙串中，`security` 命令读取不到（报 `could not be found`），所以需要单独存一份。以后修改了 DolphinScheduler 密码，在上面的命令中加 `-U` 重新执行一次以覆盖。
+
+2. 确认能读出（打印 `ok` 即可；如弹窗询问是否允许访问，选「始终允许」，否则 Codex 在后台启动时会卡在弹窗上）：
+
+   ```bash
+   security find-generic-password -s dolphinscheduler-mcp -w >/dev/null && echo ok
+   ```
+
+3. 确认账号能用密码登录 API（打印 `OK: connected to ...` 即可）：
+
+   ```bash
+   DS_API_URL=http://your-ds-host:12345/dolphinscheduler DS_USERNAME=<账号> DS_PASSWORD="$(security find-generic-password -s dolphinscheduler-mcp -w)" uvx --from git+https://github.com/xibbbbb22-max/dolphinscheduler-mcp dolphinscheduler-mcp --check
+   ```
+
+   如果密码确认无误却报 `user name or password error`（`用户名或密码错误`，错误码 10013），通常是服务端开启了 SSO 登录（`security.authentication.type` 为 `OIDC` 或 `CASDOOR_SSO`，`LDAP` 模式可以用密码），这种模式下接口不接受密码登录。此时请管理员为 MCP 专用账号生成一个失效时间较长的令牌，按下方「只用令牌」的方式存进钥匙串。
+
+4. Codex 配置：通过 `/bin/sh` 先从钥匙串读出密码再启动服务，配置文件里不出现密码：
+
+   ```toml
+   [mcp_servers.dolphinscheduler]
+   command = "/bin/sh"
+   args = ["-c", "DS_PASSWORD=\"$(security find-generic-password -s dolphinscheduler-mcp -w)\" exec uvx --from git+https://github.com/xibbbbb22-max/dolphinscheduler-mcp dolphinscheduler-mcp"]
+   startup_timeout_sec = 120
+   tool_timeout_sec = 120
+
+   [mcp_servers.dolphinscheduler.env]
+   DS_API_URL = "http://your-ds-host:12345/dolphinscheduler"
+   DS_USERNAME = "<账号>"
+   DS_READ_ONLY = "true"   # 需要创建/运行/修改工作流时去掉这一行
+   ```
+
+   Claude Code 同理（单引号内整体作为一个参数交给 `/bin/sh -c`）：
+
+   ```bash
+   claude mcp add dolphinscheduler --scope user -e DS_API_URL=http://your-ds-host:12345/dolphinscheduler -e DS_USERNAME=<账号> -e DS_READ_ONLY=true -- /bin/sh -c 'DS_PASSWORD="$(security find-generic-password -s dolphinscheduler-mcp -w)" exec uvx --from git+https://github.com/xibbbbb22-max/dolphinscheduler-mcp dolphinscheduler-mcp'
+   ```
+
+   重启 Codex / Claude Code 后调用一次 `get_current_user` 验证（`auth` 字段应显示 `username/password login as '<账号>'`）。如果读取钥匙串失败，服务会报 `DS_USERNAME and DS_PASSWORD must be set together` 并拒绝启动，回到第 2 步检查即可。从 Dock 或启动台打开的桌面端 / IDE 插件，`PATH` 里可能没有 `uvx`（报 `uvx: not found`），把命令里的 `uvx` 换成终端里 `which uvx` 输出的绝对路径即可。
+
+**只用令牌**（服务端是 SSO 模式，或者不想用密码）：同样可以把令牌存进钥匙串，启动时注入 `DS_TOKEN`；令牌到期后用 `-U` 覆盖成新令牌即可，配置文件不用改：
+
+```bash
+security add-generic-password -a <账号> -s dolphinscheduler-mcp-token -w
+```
+
+```toml
+[mcp_servers.dolphinscheduler]
+command = "/bin/sh"
+args = ["-c", "DS_TOKEN=\"$(security find-generic-password -s dolphinscheduler-mcp-token -w)\" exec uvx --from git+https://github.com/xibbbbb22-max/dolphinscheduler-mcp dolphinscheduler-mcp"]
+startup_timeout_sec = 120
+
+[mcp_servers.dolphinscheduler.env]
+DS_API_URL = "http://your-ds-host:12345/dolphinscheduler"
+```
+
+令牌读取失败时服务会报 `No credentials` 并拒绝启动。同时配置了令牌和账号密码时优先使用令牌。
+
+建议为 MCP 使用专用的低权限账号（普通用户，只授权需要的项目）：用个人账号时，DolphinScheduler 审计日志里无法区分人工操作和 AI 操作。
+
+## 5. 配置项（环境变量）
 
 | 变量 | 说明 | 默认值 |
 | --- | --- | --- |
 | `DS_API_URL` | API 地址，含 `/dolphinscheduler` 上下文路径 | `http://localhost:12345/dolphinscheduler` |
-| `DS_TOKEN` | 访问令牌（推荐） | – |
-| `DS_USERNAME` / `DS_PASSWORD` | 不用令牌时使用账号密码登录，会话过期自动重新登录 | – |
+| `DS_TOKEN` | 访问令牌；到创建时设定的失效时间后需手动更换。与账号密码同时配置时优先使用令牌 | – |
+| `DS_USERNAME` / `DS_PASSWORD` | 账号密码登录，会话过期自动重新登录；长期使用推荐，密码放钥匙串见第 4 节。两者须同时设置 | – |
 | `DS_DEFAULT_PROJECT` | 默认项目（名称或 code），设置后工具可省略 `project` | – |
 | `DS_READ_ONLY` | `true` 时只注册只读工具，`api_request` 仅允许 GET | `false` |
 | `DS_DEFAULT_TENANT` | 运行/定时默认租户 | `default` |
@@ -83,7 +152,7 @@ DS_TOKEN = "your-token"
 DS_API_URL=http://ds:12345/dolphinscheduler DS_TOKEN=xxx dolphinscheduler-mcp --transport streamable-http --host 0.0.0.0 --port 8000
 ```
 
-## 5. 工具列表
+## 6. 工具列表
 
 只读（`DS_READ_ONLY=true` 时仅这些）：
 
@@ -134,7 +203,7 @@ DS_API_URL=http://ds:12345/dolphinscheduler DS_TOKEN=xxx dolphinscheduler-mcp --
 
 非脚本类任务的 `params` 结构可以先用 `get_workflow` 查看一个在 UI 中建好的同类任务，再照着写。
 
-## 6. 使用示例（直接对 Claude / Codex 说）
+## 7. 使用示例（直接对 Claude / Codex 说）
 
 - “列出 数据仓库 项目里昨天失败的工作流实例，并告诉我失败原因”
 - “在 demo 项目建一个工作流 daily_etl：extract → transform → load，都是 shell，打印各自名称，然后上线并每天凌晨 2 点跑”
@@ -142,7 +211,7 @@ DS_API_URL=http://ds:12345/dolphinscheduler DS_TOKEN=xxx dolphinscheduler-mcp --
 - “给 daily_etl 补 2025-01-01 到 2025-01-07 的数据，并行度 3”
 - “实例 12345 从失败的任务继续跑”
 
-## 7. 开发
+## 8. 开发
 
 ```bash
 uv venv && . .venv/bin/activate

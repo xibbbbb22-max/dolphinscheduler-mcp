@@ -56,6 +56,36 @@ def test_settings_from_env(monkeypatch):
     assert s.token == "abc" and s.read_only is True and s.verify_ssl is False
 
 
+@pytest.mark.parametrize(
+    "env, message",
+    [
+        ({"DS_USERNAME": "mcp_bot", "DS_PASSWORD": ""}, "DS_PASSWORD is empty"),  # keychain read failed
+        ({"DS_PASSWORD": "secret"}, "DS_USERNAME is empty"),
+        ({}, "No credentials"),
+    ],
+)
+def test_settings_require_credentials(monkeypatch, env, message):
+    for name in ("DS_TOKEN", "DS_USERNAME", "DS_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(ValueError) as exc:
+        Settings.from_env()
+    assert message in str(exc.value)
+    if env:
+        assert "DS_USERNAME and DS_PASSWORD must be set together" in str(exc.value)
+
+
+def test_settings_token_or_password_ok(monkeypatch):
+    for name in ("DS_TOKEN", "DS_USERNAME", "DS_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("DS_USERNAME", "mcp_bot")
+    monkeypatch.setenv("DS_PASSWORD", "secret")
+    assert Settings.from_env().describe_auth() == "username/password login as 'mcp_bot'"
+    monkeypatch.setenv("DS_TOKEN", "t")  # token wins when both are present
+    assert Settings.from_env().describe_auth() == "access token (DS_TOKEN)"
+
+
 async def test_tool_registration_and_schemas():
     full = await create_server(Settings()).list_tools()
     names = {t.name for t in full}

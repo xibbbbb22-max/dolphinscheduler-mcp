@@ -76,11 +76,30 @@ class Settings:
         except ValueError as exc:
             raise ValueError(f"DS_TIMEOUT must be a number of seconds, got {timeout_raw!r}") from exc
 
+        token = _str("DS_TOKEN")
+        username = _str("DS_USERNAME")
+        password = os.environ.get("DS_PASSWORD") or None
+        if not token:
+            # Fail at startup (not on the first tool call), e.g. when a password read from the
+            # macOS Keychain came back empty.
+            if bool(username) != bool(password):
+                missing = "DS_PASSWORD is empty" if username else "DS_USERNAME is empty"
+                raise ValueError(
+                    f"DS_USERNAME and DS_PASSWORD must be set together ({missing}). If the password is "
+                    "read from the macOS Keychain, check that `security find-generic-password -s <service> -w` "
+                    "prints it."
+                )
+            if not username:
+                raise ValueError(
+                    "No credentials: set DS_TOKEN, or DS_USERNAME and DS_PASSWORD "
+                    "(see README: macOS Keychain setup)."
+                )
+
         return cls(
             api_url=normalize_api_url(_str("DS_API_URL", DEFAULT_API_URL)),
-            token=_str("DS_TOKEN"),
-            username=_str("DS_USERNAME"),
-            password=os.environ.get("DS_PASSWORD") or None,
+            token=token,
+            username=username,
+            password=password,
             read_only=_bool("DS_READ_ONLY", False),
             timeout=timeout,
             verify_ssl=verify,
