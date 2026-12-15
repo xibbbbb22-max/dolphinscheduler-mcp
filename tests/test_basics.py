@@ -25,6 +25,10 @@ WRITE_TOOLS = {
     "update_schedule",
     "set_schedule_state",
     "delete_schedule",
+    "create_resource_directory",
+    "create_resource_file",
+    "upload_resource",
+    "delete_resource",
 }
 
 

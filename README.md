@@ -177,8 +177,8 @@ DS_API_URL=http://ds:12345/dolphinscheduler DS_TOKEN=xxx dolphinscheduler-mcp --
 | 工具 | 作用 |
 | --- | --- |
 | `create_project` / `delete_project` | 创建 / 删除项目 |
-| `create_workflow` | 用任务列表创建工作流（可选立即上线） |
-| `update_workflow` | 按任务名增改任务、删除任务、改依赖/名称/全局参数；`auto_release=true` 可自动下线→修改→重新上线（含定时） |
+| `create_workflow` | 用任务列表创建工作流（可选立即上线）。DolphinScheduler 3.x 的任务都隶属于工作流，没有单独创建任务的接口 |
+| `update_workflow` | 给已有工作流新增任务，或按任务名修改/删除任务、改依赖/名称/全局参数；`auto_release=true` 可自动下线→修改→重新上线（含定时） |
 | `release_workflow` | 上线 / 下线 |
 | `delete_workflow` | 删除工作流（需先下线） |
 | `start_workflow` | 立即运行（启动参数、从指定任务开始、dry run 等） |
@@ -187,6 +187,10 @@ DS_API_URL=http://ds:12345/dolphinscheduler DS_TOKEN=xxx dolphinscheduler-mcp --
 | `rerun_task` | 在已结束的实例中重跑某个任务（可带上/下游） |
 | `delete_workflow_instance` / `force_success_task_instance` | 删除实例 / 任务强制成功 |
 | `create_schedule` / `update_schedule` / `set_schedule_state` / `delete_schedule` | 定时的增改、上下线、删除（可用 `workflow` 代替定时 id） |
+| `create_resource_directory` | 资源中心新建目录（目录名不能含 `.`） |
+| `create_resource_file` | 用文本内容新建脚本/配置文件，`overwrite=true` 时覆盖已有文件内容 |
+| `upload_resource` | 把 MCP 服务所在机器上的本地文件（jar、zip 等）上传到资源中心，`overwrite=true` 时替换同名文件 |
+| `delete_resource` | 删除资源文件或目录（目录连同内容一起删除；拒绝删除资源根目录） |
 
 ### 创建工作流的任务格式
 
@@ -227,4 +231,5 @@ pytest
 - 定时使用 Quartz cron（7 段，含秒），例如 `0 0 2 * * ? *` 表示每天 02:00。
 - 资源中心默认只允许在线查看这些后缀的文件：txt、log、sh、bat、conf、cfg、py、java、sql、xml、hql、properties、json、yml、yaml、ini、js（服务端 `resource.view.suffixs` 可改）；jar 等二进制文件只能列出，不能查看内容。
 - 每次 `update_workflow` 会生成工作流的新版本，可在 UI 的版本信息中回滚。
+- 资源路径可以写相对资源根目录的路径（如 `scripts/etl.sh`），也可以写 `list_resources` 返回的完整路径；新建文件或目录时父目录需已存在。`upload_resource` 读取的是运行 MCP 服务那台机器上的文件，客户端通常会在调用写操作前请你确认，请只批准你要求上传的文件。
 - 删除类工具带 `destructiveHint` 标注，客户端会据此提示确认；生产环境建议使用 `DS_READ_ONLY=true` 或权限受限的令牌。

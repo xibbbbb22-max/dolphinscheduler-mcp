@@ -4,6 +4,7 @@ import asyncio
 import functools
 import json
 import logging
+import os
 import re
 import time
 from collections import deque
@@ -785,6 +786,142 @@ def create_server(settings: Settings, client: DolphinSchedulerClient | None = No
         if content is None or content == "":
             return f"(empty file: {full_name})"
         return f"# {full_name} (lines {skip_lines + 1}-{skip_lines + len(str(content).splitlines())})\n{content}"
+
+    async def resource_target(path: str) -> tuple[str, str, str]:
+        """Return (absolute path, currentDir to send, name) for a file/directory to create."""
+        full, base = await resource_path(path)
+        full = full.rstrip("/")
+        if not base:
+            base = str(await ds.get("resources/base-dir", type="FILE") or "")
+        parent, _, name = full.rpartition("/")
+        if not name or _norm_path(full) == _norm_path(base):
+            raise ValueError("`path` must name a file or directory inside the resource root")
+        if ".." in full.split("/"):
+            raise ValueError("`path` must not contain '..'")
+        # DolphinScheduler maps currentDir "/" to the user's resource root.
+        current_dir = "/" if _norm_path(parent) == _norm_path(base) else parent
+        return full, current_dir, name
+
+    async def resource_exists(full: str, name: str) -> bool:
+        parent = full.rpartition("/")[0]
+        try:
+            data = await ds.get(
+                "resources", fullName=parent, type="FILE", searchVal=name, pageNo=1, pageSize=500
+            )
+        except DolphinSchedulerError:
+            return False  # e.g. the parent directory does not exist yet
+        items = (data.get("totalList") or []) if isinstance(data, dict) else []
+        return any(_norm_path(str(i.get("fullName") or "")) == _norm_path(full) for i in items)
+
+    @tool(kind="write", title="Create resource directory")
+    async def create_resource_directory(
+        path: Annotated[
+            str,
+            Field(description="Directory to create, relative to your resource root (e.g. 'scripts/etl') "
+                  "or a full path. The parent directory must exist."),
+        ],
+    ) -> Any:
+        """Create a directory in the resource center. Directory names must not contain '.'."""
+        full, current_dir, name = await resource_target(path)
+        if "." in name:
+            raise ValueError(f"Directory name {name!r} must not contain '.' (DolphinScheduler treats it as a file)")
+        await ds.post("resources/directory", type="FILE", name=name, currentDir=current_dir)
+        return {"created": True, "fullName": full, "isDirectory": True}
+
+    @tool(kind="write", title="Create / update text resource file")
+    async def create_resource_file(
+        path: Annotated[
+            str,
+            Field(description="File to write, relative to your resource root (e.g. 'scripts/etl.sh') or a "
+                  "full path. Needs an extension; the parent directory must exist."),
+        ],
+        content: Annotated[str, Field(description="Full text content of the file (must not be empty).")],
+        overwrite: Annotated[
+            bool, Field(description="If the file already exists, replace its content instead of failing.")
+        ] = False,
+    ) -> Any:
+        """Create a text resource (shell/python/sql script, config, ...) from content, or replace an existing
+        file's content with overwrite=true. For binary files such as jars use upload_resource."""
+        if not content:
+            raise ValueError("`content` must not be empty")
+        full, current_dir, name = await resource_target(path)
+        stem, dot, suffix = name.rpartition(".")
+        if not dot or not stem or not suffix:
+            raise ValueError(f"File name {name!r} needs an extension, e.g. etl.sh")
+        if await resource_exists(full, name):
+            if not overwrite:
+                raise ValueError(f"{full} already exists; pass overwrite=true to replace its content")
+            await ds.put("resources/update-content", fullName=full, content=content)
+            return {"updated": True, "fullName": full, "lines": len(content.splitlines())}
+        await ds.post(
+            "resources/online-create",
+            type="FILE",
+            fileName=stem,
+            suffix=suffix,
+            content=content,
+            currentDir=current_dir,
+        )
+        return {"created": True, "fullName": full, "lines": len(content.splitlines())}
+
+    @tool(kind="write", title="Upload local file to resource center")
+    async def upload_resource(
+        local_path: Annotated[
+            str,
+            Field(description="Path of a file on the machine running this MCP server, e.g. "
+                  "'~/build/etl-job.jar'."),
+        ],
+        target_dir: Annotated[
+            str, Field(description="Destination directory, relative to your resource root or full path; empty = root.")
+        ] = "",
+        name: Annotated[str, Field(description="File name in the resource center (default: the local file name).")] = "",
+        overwrite: Annotated[
+            bool, Field(description="Replace the file if it already exists (the extension must stay the same).")
+        ] = False,
+    ) -> Any:
+        """Upload a local file (jar, zip, script, ...) to the resource center. Only upload files the user
+        asked for: the file content is sent to the DolphinScheduler server."""
+        local = os.path.abspath(os.path.expanduser(local_path))
+        if not os.path.isfile(local):
+            raise ValueError(f"Local file not found: {local}")
+        file_name = name or os.path.basename(local)
+        target = f"{target_dir.rstrip('/')}/{file_name}" if target_dir.strip() else file_name
+        full, current_dir, file_name = await resource_target(target)
+        if "." not in file_name.strip("."):
+            raise ValueError(f"File name {file_name!r} needs an extension")
+        size = os.path.getsize(local)
+        upload_timeout = max(settings.timeout, 600.0)
+        if await resource_exists(full, file_name):
+            if not overwrite:
+                raise ValueError(f"{full} already exists; pass overwrite=true to replace it")
+            await ds.request(
+                "PUT", "resources", data={"fullName": full, "name": file_name},
+                upload=("file", local), timeout=upload_timeout,
+            )
+            return {"updated": True, "fullName": full, "bytes": size}
+        await ds.request(
+            "POST", "resources", data={"type": "FILE", "name": file_name, "currentDir": current_dir},
+            upload=("file", local), timeout=upload_timeout,
+        )
+        return {"created": True, "fullName": full, "bytes": size}
+
+    @tool(kind="destructive", title="Delete resource")
+    async def delete_resource(
+        path: Annotated[
+            str,
+            Field(description="File or directory to delete: fullName from list_resources, or a path relative "
+                  "to your resource root."),
+        ],
+    ) -> Any:
+        """Delete a file or directory from the resource center. A directory is deleted with everything in it.
+        Tasks that still reference the resource will fail at runtime."""
+        full, base = await resource_path(path)
+        full = full.rstrip("/")
+        if not base:
+            base = str(await ds.get("resources/base-dir", type="FILE") or "")
+        if not path.strip() or _norm_path(full) == _norm_path(base):
+            raise ValueError("Refusing to delete the resource root; pass a file or directory inside it")
+        await ds.delete("resources", fullName=full)
+        return {"deleted": True, "fullName": full}
 
     if settings.read_only:
 

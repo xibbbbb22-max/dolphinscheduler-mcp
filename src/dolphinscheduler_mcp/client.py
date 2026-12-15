@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from typing import Any
 
 import httpx
@@ -125,13 +126,17 @@ class DolphinSchedulerClient:
         data: dict[str, Any] | None = None,
         *,
         raw: bool = False,
+        upload: tuple[str, str] | None = None,
+        timeout: float | None = None,
     ) -> Any:
         """Call ``method path`` and return the ``data`` field of the response.
 
         ``params`` go into the query string, ``data`` into an
         ``application/x-www-form-urlencoded`` body (what Spring @RequestParam reads).
+        ``upload=(field, local_path)`` sends ``data`` plus that file as multipart/form-data.
         With ``raw=True`` the whole JSON envelope (or text for non-JSON) is returned.
         """
+        timeout = timeout or self.settings.timeout
         method = method.upper()
         path = path.lstrip("/")
         if not self.settings.token and self._session_id is None:
@@ -140,22 +145,34 @@ class DolphinSchedulerClient:
                     await self._login()
 
         for attempt in (1, 2):
+            # The file is reopened per attempt so a retry after re-login sends it again in full.
+            handle = open(upload[1], "rb") if upload else None  # noqa: SIM115
             try:
+                files = (
+                    {upload[0]: (os.path.basename(upload[1]), handle, "application/octet-stream")}
+                    if upload
+                    else None
+                )
                 resp = await self._http().request(
                     method,
                     path,
                     params=_clean(params),
                     data=_clean(data),
+                    files=files,
                     headers=self._auth_headers(),
+                    timeout=timeout,
                 )
             except httpx.TimeoutException as exc:
                 raise DolphinSchedulerError(
-                    f"Request {method} /{path} timed out after {self.settings.timeout}s (DS_TIMEOUT)"
+                    f"Request {method} /{path} timed out after {timeout}s (DS_TIMEOUT)"
                 ) from exc
             except httpx.HTTPError as exc:
                 raise DolphinSchedulerError(
                     f"Cannot reach DolphinScheduler at {self.settings.api_url}: {exc}"
                 ) from exc
+            finally:
+                if handle is not None:
+                    handle.close()
 
             if resp.status_code == 401:
                 # Session expired: log in again once when using username/password.
