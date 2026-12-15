@@ -18,7 +18,7 @@ DS_TOKEN = "replace-with-your-token"
 # command = "dolphinscheduler-mcp"
 
 # Option C (recommended for long-term use on macOS): username + password, password kept in the Keychain.
-# Store it once with:  security add-generic-password -a <user> -s dolphinscheduler-mcp -w
+# Store it once with:  security add-generic-password -a your_ds_user -s dolphinscheduler-mcp -w
 # The session is renewed automatically; no secret appears in this file. See README section 4.
 # [mcp_servers.dolphinscheduler]
 # command = "/bin/sh"
@@ -28,5 +28,5 @@ DS_TOKEN = "replace-with-your-token"
 #
 # [mcp_servers.dolphinscheduler.env]
 # DS_API_URL = "http://your-ds-host:12345/dolphinscheduler"
-# DS_USERNAME = "<user>"
+# DS_USERNAME = "your_ds_user"
 # DS_READ_ONLY = "true"

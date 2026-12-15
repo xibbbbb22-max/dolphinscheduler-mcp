@@ -64,10 +64,10 @@ DS_TOKEN = "your-token"
 
 只配置 `DS_TOKEN` 时，令牌到了创建时设定的失效时间就会失效（接口返回 401），需要到「安全中心 → 令牌管理」重新生成并更新配置。配置账号密码（`DS_USERNAME` + `DS_PASSWORD`）后，服务自己登录获取会话；DolphinScheduler 的会话 2 小时过期，过期后会自动重新登录，无需处理。为了不把密码明文写在配置文件里，可以把它存进 macOS 钥匙串，启动时再读取。
 
-1. 存入本地钥匙串（按提示输入两次密码，输入时不显示）：
+1. 存入本地钥匙串（把下面命令中的 `your_ds_user` 换成你的 DolphinScheduler 登录名；按提示输入两次密码，输入时不显示）：
 
    ```bash
-   security add-generic-password -a <账号> -s dolphinscheduler-mcp -w
+   security add-generic-password -a your_ds_user -s dolphinscheduler-mcp -w
    ```
 
    「密码」App 或 Safari 保存的网站密码通常同步在 iCloud 钥匙串中，`security` 命令读取不到（报 `could not be found`），所以需要单独存一份。以后修改了 DolphinScheduler 密码，在上面的命令中加 `-U` 重新执行一次以覆盖。
@@ -81,7 +81,7 @@ DS_TOKEN = "your-token"
 3. 确认账号能用密码登录 API（打印 `OK: connected to ...` 即可）：
 
    ```bash
-   DS_API_URL=http://your-ds-host:12345/dolphinscheduler DS_USERNAME=<账号> DS_PASSWORD="$(security find-generic-password -s dolphinscheduler-mcp -w)" uvx --from git+https://github.com/xibbbbb22-max/dolphinscheduler-mcp dolphinscheduler-mcp --check
+   DS_API_URL=http://your-ds-host:12345/dolphinscheduler DS_USERNAME=your_ds_user DS_PASSWORD="$(security find-generic-password -s dolphinscheduler-mcp -w)" uvx --from git+https://github.com/xibbbbb22-max/dolphinscheduler-mcp dolphinscheduler-mcp --check
    ```
 
    如果密码确认无误却报 `user name or password error`（`用户名或密码错误`，错误码 10013），通常是服务端开启了 SSO 登录（`security.authentication.type` 为 `OIDC` 或 `CASDOOR_SSO`，`LDAP` 模式可以用密码），这种模式下接口不接受密码登录。此时请管理员为 MCP 专用账号生成一个失效时间较长的令牌，按下方「只用令牌」的方式存进钥匙串。
@@ -97,22 +97,22 @@ DS_TOKEN = "your-token"
 
    [mcp_servers.dolphinscheduler.env]
    DS_API_URL = "http://your-ds-host:12345/dolphinscheduler"
-   DS_USERNAME = "<账号>"
+   DS_USERNAME = "your_ds_user"
    DS_READ_ONLY = "true"   # 需要创建/运行/修改工作流时去掉这一行
    ```
 
    Claude Code 同理（单引号内整体作为一个参数交给 `/bin/sh -c`）：
 
    ```bash
-   claude mcp add dolphinscheduler --scope user -e DS_API_URL=http://your-ds-host:12345/dolphinscheduler -e DS_USERNAME=<账号> -e DS_READ_ONLY=true -- /bin/sh -c 'DS_PASSWORD="$(security find-generic-password -s dolphinscheduler-mcp -w)" exec uvx --from git+https://github.com/xibbbbb22-max/dolphinscheduler-mcp dolphinscheduler-mcp'
+   claude mcp add dolphinscheduler --scope user -e DS_API_URL=http://your-ds-host:12345/dolphinscheduler -e DS_USERNAME=your_ds_user -e DS_READ_ONLY=true -- /bin/sh -c 'DS_PASSWORD="$(security find-generic-password -s dolphinscheduler-mcp -w)" exec uvx --from git+https://github.com/xibbbbb22-max/dolphinscheduler-mcp dolphinscheduler-mcp'
    ```
 
-   重启 Codex / Claude Code 后调用一次 `get_current_user` 验证（`auth` 字段应显示 `username/password login as '<账号>'`）。如果读取钥匙串失败，服务会报 `DS_USERNAME and DS_PASSWORD must be set together` 并拒绝启动，回到第 2 步检查即可。从 Dock 或启动台打开的桌面端 / IDE 插件，`PATH` 里可能没有 `uvx`（报 `uvx: not found`），把命令里的 `uvx` 换成终端里 `which uvx` 输出的绝对路径即可。
+   重启 Codex / Claude Code 后调用一次 `get_current_user` 验证（`auth` 字段应显示 `username/password login as 'your_ds_user'`）。如果读取钥匙串失败，服务会报 `DS_USERNAME and DS_PASSWORD must be set together` 并拒绝启动，回到第 2 步检查即可。从 Dock 或启动台打开的桌面端 / IDE 插件，`PATH` 里可能没有 `uvx`（报 `uvx: not found`），把命令里的 `uvx` 换成终端里 `which uvx` 输出的绝对路径即可。
 
 **只用令牌**（服务端是 SSO 模式，或者不想用密码）：同样可以把令牌存进钥匙串，启动时注入 `DS_TOKEN`；令牌到期后用 `-U` 覆盖成新令牌即可，配置文件不用改：
 
 ```bash
-security add-generic-password -a <账号> -s dolphinscheduler-mcp-token -w
+security add-generic-password -a your_ds_user -s dolphinscheduler-mcp-token -w
 ```
 
 ```toml
